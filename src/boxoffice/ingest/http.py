@@ -52,7 +52,7 @@ class CachedFetcher:
         return self.dir / safe
 
     def get(self, url: str, key: str, params: dict | None = None) -> str | None:
-        """Return the body for ``url``; None on a 404. Cached under ``key``."""
+        """Return the body for ``url``; None on a 400 or 404. Cached under ``key``."""
         path = self.path_for(key)
         if path.exists():
             return path.read_text(encoding="utf-8")
@@ -67,7 +67,7 @@ class CachedFetcher:
                 time.sleep(2 ** (attempt + 1))
                 continue
             self._last = time.monotonic()
-            if r.status_code == 404:
+            if r.status_code in (400, 404):  # e.g. a week 53 that the year does not have
                 return None
             if r.status_code in (429, 500, 502, 503, 504):
                 time.sleep(2 ** (attempt + 2))

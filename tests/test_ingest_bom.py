@@ -84,3 +84,18 @@ def test_weekend_only_reporting_has_no_target():
     rec = release_record(info, daily, pull_date="2025-08-30")
     assert rec["target_dom_3day"] == 6000
     assert rec["target_dom_7day"] is None
+
+
+def test_weekend_table_keeps_new_releases_only():
+    from boxoffice.ingest.bom import parse_weekend_table
+
+    html = """<table><tr><th>Rank</th><th>LW</th><th>Release</th><th>Gross</th><th>%± LW</th>
+    <th>Theaters</th><th>Change</th><th>Average</th><th>Total Gross</th><th>Weeks</th><th>Distributor</th>
+    <th>New This Week</th><th>Estimated</th></tr>
+    <tr><td>1</td><td>-</td><td><a href="/release/rl9/">New</a></td><td>$1</td><td>-</td><td>3,523</td>
+    <td>-</td><td>-</td><td>$1</td><td>1</td><td>WB</td><td>true</td><td>false</td></tr>
+    <tr><td>2</td><td>1</td><td><a href="/release/rl8/">Old</a></td><td>$1</td><td>-</td><td>3,960</td>
+    <td>-</td><td>-</td><td>$1</td><td>3</td><td>Disney</td><td>false</td><td>false</td></tr></table>"""
+    rows = parse_weekend_table(html, 2025)
+    assert [r["release_id"] for r in rows] == ["rl9"]
+    assert rows[0]["list_opening_theaters"] == 3523

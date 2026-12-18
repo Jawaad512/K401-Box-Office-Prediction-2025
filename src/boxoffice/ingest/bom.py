@@ -81,6 +81,48 @@ def parse_year_table(html: str, year: int) -> list[dict]:
     return rows
 
 
+def parse_weekend_table(html: str, year: int) -> list[dict]:
+    """New releases (week 1) from a ``/weekend/<year>W<nn>/`` chart."""
+    soup = BeautifulSoup(html, "html.parser")
+    table = soup.find("table")
+    if table is None:
+        return []
+    header = [th.get_text(strip=True) for th in table.find("tr").find_all("th")]
+    idx = {name: i for i, name in enumerate(header)}
+    if not {"Release", "Theaters", "Weeks", "Distributor"} <= set(idx):
+        return []
+    rows = []
+    for tr in table.find_all("tr")[1:]:
+        tds = tr.find_all("td")
+        if len(tds) < len(header) or tds[idx["Weeks"]].get_text(strip=True) != "1":
+            continue
+        link = tds[idx["Release"]].find("a")
+        rid = _release_id(link["href"]) if link else None
+        if rid:
+            rows.append({
+                "release_id": rid,
+                "title": tds[idx["Release"]].get_text(strip=True),
+                "list_year": year,
+                "list_opening_theaters": _num(tds[idx["Theaters"]].get_text()),
+                "list_distributor": tds[idx["Distributor"]].get_text(strip=True) or None,
+            })
+    return rows
+
+
+def fetch_weekends(fetcher: CachedFetcher, year: int) -> pd.DataFrame:
+    rows = []
+    for week in range(1, 54):
+        html = fetcher.get(f"{BASE}/weekend/{year}W{week:02d}/", key=f"weekend_{year}W{week:02d}.html")
+        if html:
+            rows.extend(parse_weekend_table(html, year))
+    return pd.DataFrame(rows)
+
+
+# A year page shows at most 200 rows. When the 200th film by opening theaters
+# still opened this wide, the list is truncated and the weekend charts fill it.
+TRUNCATION_CHECK = 450
+
+
 def fetch_year(fetcher: CachedFetcher, year: int) -> pd.DataFrame:
     frames = []
     for sort in YEAR_SORTS:
@@ -90,6 +132,9 @@ def fetch_year(fetcher: CachedFetcher, year: int) -> pd.DataFrame:
             params={"grossesOption": "totalGrosses", "sort": sort},
         )
         frames.append(pd.DataFrame(parse_year_table(html or "", year)))
+    by_opening = frames[0]
+    if len(by_opening) >= 200 and by_opening["list_opening_theaters"].fillna(0).min() >= TRUNCATION_CHECK:
+        frames.append(fetch_weekends(fetcher, year))
     df = pd.concat(frames, ignore_index=True)
     if df.empty:
         return df
