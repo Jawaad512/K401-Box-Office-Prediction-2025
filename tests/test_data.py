@@ -41,7 +41,7 @@ def test_lifetime_complete_flag(films):
 
 
 def test_release_dates(films):
-    friday_share = (films["release_date"].dt.dayofweek.isin([4])).mean()
+    friday_share = (films["release_date"].dt.day_of_week.isin([4])).mean()
     assert friday_share > 0.8, friday_share
     bad = films[films["date_mismatch"].fillna(False).astype(bool)]
     # Mismatches are allowed only when listed in the report; keep the count visible.

@@ -58,6 +58,11 @@ def build_films(bom: pd.DataFrame, tmdb: pd.DataFrame, cpi: pd.Series, pull_date
     films["production_budget_raw"] = films["budget_tmdb"]
     films = clean_budget(films)
 
+    # Runtimes under an hour are double bills or event screenings with a
+    # single TMDB entry; treat them as unknown.
+    films["runtime"] = pd.to_numeric(films["runtime"], errors="coerce")
+    films.loc[films["runtime"] < 60, "runtime"] = np.nan
+
     # No target for films inside the embargo window.
     age = (pd.Timestamp(pull_date) - films["release_date"]).dt.days
     too_new = age < TARGET_EMBARGO_DAYS

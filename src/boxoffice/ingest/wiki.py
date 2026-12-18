@@ -12,6 +12,7 @@ whose article was renamed near release.
 from __future__ import annotations
 
 import json
+import time
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -29,6 +30,7 @@ PAGEVIEWS = (
 # Wikimedia asks for a descriptive client name.
 UA = "boxoffice-research/2.0 (python-requests; open-source film forecasting project)"
 WINDOW_DAYS = 120
+REQUEST_GAP = 0.5  # seconds between page-view requests
 FIRST_AVAILABLE = date(2015, 7, 1)
 
 
@@ -70,8 +72,22 @@ def daily_views(article: str, us_release: date, raw_dir: Path, session: requests
     else:
         url = PAGEVIEWS.format(article=quote(article, safe=""), start=start.strftime("%Y%m%d"),
                                end=end.strftime("%Y%m%d"))
-        r = session.get(url, timeout=30)
-        items = r.json().get("items", []) if r.status_code == 200 else []
+        items = None
+        for attempt in range(6):
+            time.sleep(REQUEST_GAP)
+            r = session.get(url, timeout=30)
+            if r.status_code == 200:
+                items = r.json().get("items", [])
+                break
+            if r.status_code == 404:  # no views recorded in the window
+                items = []
+                break
+            if r.status_code == 429 or r.status_code >= 500:
+                time.sleep(min(120, 5 * 2 ** attempt))
+                continue
+            raise RuntimeError(f"Pageviews API returned HTTP {r.status_code} for {article}")
+        if items is None:
+            raise RuntimeError("Pageviews API kept rate-limiting; stopping instead of recording gaps")
         cache.write_text(json.dumps(items), encoding="utf-8")
     return pd.DataFrame(
         {"date": [pd.Timestamp(i["timestamp"][:8]) for i in items], "views": [i["views"] for i in items]}
